@@ -84,17 +84,17 @@
     <label class="field">
       <span>服务商</span>
       <select id="setProvider">
-        <option value="cli">本地 Claude Code（走订阅额度，无需 API Key）</option>
+        <option value="cli">本地 Claude Code 反代（走订阅额度）</option>
         <option value="anthropic">Anthropic 官方 API（按量计费）</option>
         <option value="openai">OpenAI 兼容接口（DeepSeek / 通义 / Kimi / 智谱等）</option>
       </select>
     </label>
     <label class="field" id="fieldApiKey">
-      <span>API Key</span>
+      <span id="setApiKeyLabel">API Key</span>
       <input type="password" id="setApiKey" placeholder="sk-...（只保存在本机浏览器里）">
     </label>
     <label class="field" id="fieldBaseUrl">
-      <span>Base URL（仅 OpenAI 兼容需要）</span>
+      <span id="setBaseUrlLabel">Base URL</span>
       <input type="text" id="setBaseUrl" placeholder="例如 https://api.deepseek.com/v1">
     </label>
     <label class="field">

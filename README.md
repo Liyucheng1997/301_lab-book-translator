@@ -6,8 +6,8 @@
 
 ## 查词后端（自动探测）
 
-1. **同源服务器带 claude CLI**（本地 `npm start`）：走订阅额度，无需 Key。
-2. **访问者本机服务**：在线页面会探测你本机 `localhost:3302` 是否运行着本项目（CORS 已放行），运行着就优先用你自己的 claude 订阅额度。
+1. **本机 Claude Code 反代**（默认）：在线页面直接调用本机 `http://127.0.0.1:8787`，走 Claude Code 订阅额度。
+2. **同源服务器或访问者本机服务**：反代地址留空时，探测同源服务器及本机 `localhost:3302` 是否带 claude CLI。
 3. **Anthropic 直连**：设置里填 Key 后由浏览器直接请求 Anthropic，Key 只存 localStorage、不经过任何中间服务器；Key 留空则由服务器代查（用服务器的 `ANTHROPIC_API_KEY` 环境变量）。
 4. **OpenAI 兼容接口**（DeepSeek 等）：经服务器代理转发，Key 随请求传递、服务器不保存。
 
@@ -23,7 +23,7 @@ npm start
 ## 首次使用
 
 1. 点右上角 **设置**，选择大模型服务商：
-   - **本地 Claude Code（默认，推荐）**：走你已登录的 Claude Code **订阅额度**，不需要 API Key、不产生 API 费用。服务器在后台调用 `claude -p`，模型填别名即可：`haiku`（最快最省，推荐）/ `sonnet` / `opus`。前提是终端里能直接运行 `claude`。
+   - **本地 Claude Code 反代（默认，推荐）**：走你已登录的 Claude Code **订阅额度**。默认反代地址为 `http://127.0.0.1:8787`，未启用反代鉴权时 API Key 填 `unused`；模型填别名即可：`haiku`（最快最省，推荐）/ `sonnet` / `opus`。
    - **Anthropic 官方 API**：按量计费。填 API Key，模型如 `claude-opus-5` 或更便宜的 `claude-haiku-4-5`。若本机已配置 `ANTHROPIC_API_KEY` 环境变量，Key 可留空。
    - **OpenAI 兼容接口**：适用于 DeepSeek、通义千问、Kimi、智谱等，需要填 Base URL（例如 `https://api.deepseek.com/v1`）、Key 和模型名。
 2. 点「测试连接」确认可用，保存。

@@ -48,8 +48,10 @@ const DEFAULT_SETTINGS = {
 const PROVIDER_INFO = {
   cli: {
     model: "haiku",
-    hint: "用本机已登录的 Claude Code 跑查词，消耗的是你的订阅额度，不需要 API Key。模型填别名即可：haiku（最快最省，推荐）/ sonnet / opus。在线版会探测你本机 localhost:3302 是否运行着本项目（浏览器可能询问本地网络访问权限，请点允许）。注意：每次查词要启动一个 claude 进程，约 4-8 秒。",
-    needsKey: false, needsBaseUrl: false,
+    baseUrl: "http://127.0.0.1:8787",
+    apiKey: "unused",
+    hint: "调用本机的 Claude Code 反代，消耗你的订阅额度。默认地址为 http://127.0.0.1:8787，API Key 未启用鉴权时填 unused；模型可填 haiku / sonnet / opus。地址留空时会回退探测本机 localhost:3302。浏览器询问本地网络访问权限时请点允许。",
+    needsKey: true, needsBaseUrl: true,
   },
   anthropic: {
     model: "claude-opus-5",
@@ -142,6 +144,11 @@ async function probeBackends() {
 
 async function apiLookup(task, payload) {
   const s = getSettings();
+  // 本地 Claude Code + 反代地址：浏览器直接调用本机 Anthropic 兼容接口。
+  // 地址留空时保留原有的同源服务器 / localhost:3302 自动探测路径。
+  if (s.provider === "cli" && s.baseUrl) {
+    return anthropicDirect(task, payload, { ...s, apiKey: s.apiKey || "unused" });
+  }
   // Anthropic + 已填 Key:浏览器直连,Key 不离开本机
   if (s.provider === "anthropic" && s.apiKey) return anthropicDirect(task, payload, s);
 
@@ -809,22 +816,31 @@ function applyProviderUI(provider) {
   const info = PROVIDER_INFO[provider] || PROVIDER_INFO.anthropic;
   $("#fieldApiKey").style.display = info.needsKey ? "" : "none";
   $("#fieldBaseUrl").style.display = info.needsBaseUrl ? "" : "none";
+  $("#setApiKeyLabel").textContent = provider === "cli" ? "反代 API Key（未启用鉴权可填 unused）" : "API Key";
+  $("#setBaseUrlLabel").textContent = provider === "cli" ? "本机反代地址" : "Base URL";
+  $("#setBaseUrl").placeholder = provider === "cli"
+    ? "http://127.0.0.1:8787"
+    : provider === "anthropic" ? "https://api.anthropic.com" : "例如 https://api.deepseek.com/v1";
   $("#providerHint").textContent = info.hint;
   $("#setModel").placeholder = info.model;
 }
 function loadSettingsUI() {
   const s = getSettings();
+  const info = PROVIDER_INFO[s.provider] || PROVIDER_INFO.anthropic;
   $("#setProvider").value = s.provider;
-  $("#setApiKey").value = s.apiKey;
-  $("#setBaseUrl").value = s.baseUrl;
+  $("#setApiKey").value = s.apiKey || info.apiKey || "";
+  $("#setBaseUrl").value = s.baseUrl || info.baseUrl || "";
   $("#setModel").value = s.model;
   $("#setNativeLang").value = s.nativeLang;
   applyProviderUI(s.provider);
 }
 $("#setProvider").addEventListener("change", () => {
   const provider = $("#setProvider").value;
+  const info = PROVIDER_INFO[provider] || PROVIDER_INFO.anthropic;
   applyProviderUI(provider);
-  $("#setModel").value = (PROVIDER_INFO[provider] || PROVIDER_INFO.anthropic).model;
+  $("#setApiKey").value = info.apiKey || "";
+  $("#setBaseUrl").value = info.baseUrl || "";
+  $("#setModel").value = info.model;
 });
 $("#saveSettings").addEventListener("click", () => {
   saveSettingsToStorage({
