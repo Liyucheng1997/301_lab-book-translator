@@ -4,7 +4,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -69,10 +69,33 @@ ${context ? `上下文：${context}\n` : ""}要讲解的句子：${sentence}
 // ---------- 大模型调用 ----------
 
 function extractJson(text) {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1) throw new Error("模型未返回 JSON：" + text.slice(0, 200));
-  return JSON.parse(text.slice(start, end + 1));
+  let s = String(text || "").trim();
+  // 1) 去掉 markdown 代码围栏（模型经常会加 ```json）
+  const fence = s.indexOf("```");
+  if (fence !== -1) {
+    const rest = s.slice(fence + 3);
+    const nl = rest.indexOf("\n");
+    const close = rest.lastIndexOf("```");
+    if (nl !== -1 && close > nl) s = rest.slice(nl + 1, close).trim();
+  }
+  // 2) 截取最外层大括号
+  const start = s.indexOf("{");
+  const end = s.lastIndexOf("}");
+  if (start === -1 || end === -1) {
+    throw new Error("模型没有返回 JSON：" + s.slice(0, 200));
+  }
+  const body = s.slice(start, end + 1);
+  try {
+    return JSON.parse(body);
+  } catch (e) {
+    // 3) 容错：去掉对象/数组结尾多余的逗号后再试一次
+    try {
+      return JSON.parse(body.replace(/,(\s*[}\]])/g, "$1"));
+    } catch {}
+    const err = new Error("模型返回的 JSON 不合法：" + e.message);
+    err.badJson = true;
+    throw err;
+  }
 }
 
 async function callAnthropic({ apiKey, model, prompt }) {
@@ -116,6 +139,133 @@ async function callOpenAICompat({ apiKey, baseUrl, model, prompt }) {
   return text;
 }
 
+// ---------- 本地 Claude Code CLI（走订阅额度，不消耗 API 余额） ----------
+// 用 `claude -p` 以无头方式跑一次问答：prompt 从 stdin 传入（避免命令行转义/长度限制），
+// 用 --system-prompt 替换默认系统提示、禁用工具与 MCP，尽量压缩每次调用的开销。
+const CLI_SYSTEM_PROMPT =
+  "You are a JSON API for a language-learning app. Output only one raw JSON object. " +
+  "No markdown fences, no commentary, no preamble.";
+
+// 一个空目录作为工作目录，避免 CLI 去读取项目里的 CLAUDE.md 等上下文
+const CLI_CWD = fs.mkdtempSync(path.join(os.tmpdir(), "reader-cli-"));
+
+// 解析 claude 可执行文件的绝对路径。
+// 不能用 spawn 的 shell:true —— Windows 下它不会给参数加引号，带空格的 system prompt 会被拆散。
+let cliBinary = null;
+function resolveClaudeBinary() {
+  if (cliBinary) return cliBinary;
+  const isWin = process.platform === "win32";
+  const out = spawnSync(isWin ? "where" : "which", ["claude"], { encoding: "utf-8" });
+  const found = (out.stdout || "").split("\n").map((s) => s.trim()).filter(Boolean)[0];
+  if (!found) throw new Error("找不到 claude 命令，请确认已安装 Claude Code 并可在终端运行 `claude`");
+  cliBinary = found;
+  return cliBinary;
+}
+
+let cliRunning = 0;
+const cliQueue = [];
+const CLI_MAX_CONCURRENT = 3; // 每个 claude 进程都占内存，限制并发
+
+function acquireCliSlot() {
+  if (cliRunning < CLI_MAX_CONCURRENT) {
+    cliRunning++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => cliQueue.push(resolve));
+}
+function releaseCliSlot() {
+  const next = cliQueue.shift();
+  if (next) next();
+  else cliRunning--;
+}
+
+function runClaudeCli({ model, prompt }) {
+  return new Promise((resolve, reject) => {
+    const args = [
+      "-p",
+      "--output-format", "json",
+      "--model", model || "haiku",
+      "--system-prompt", CLI_SYSTEM_PROMPT,
+      "--strict-mcp-config",
+      "--mcp-config", '{"mcpServers":{}}',
+      "--no-session-persistence",
+      "--allowed-tools", "NoToolsAllowed", // 白名单里放一个不存在的工具名 = 禁用全部工具
+    ];
+
+    let bin, spawnArgs;
+    try {
+      bin = resolveClaudeBinary();
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    if (/\.(cmd|bat)$/i.test(bin)) {
+      // .cmd 包装脚本必须经 cmd.exe 启动；用显式参数数组，Node 会正确加引号
+      spawnArgs = ["/d", "/s", "/c", bin, ...args];
+      bin = process.env.COMSPEC || "cmd.exe";
+    } else {
+      spawnArgs = args;
+    }
+
+    const child = spawn(bin, spawnArgs, {
+      cwd: CLI_CWD,
+      windowsHide: true,
+    });
+
+    let stdout = "", stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("本地 Claude CLI 超时（90 秒），请重试"));
+    }, 90000);
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(new Error(
+        err.code === "ENOENT"
+          ? "找不到 claude 命令，请确认已安装 Claude Code 并可在终端运行 `claude`"
+          : "启动 claude 失败：" + err.message
+      ));
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(`claude 退出码 ${code}：${(stderr || stdout).slice(0, 300)}`));
+        return;
+      }
+      try {
+        const envelope = JSON.parse(stdout);
+        if (envelope.is_error) {
+          reject(new Error("Claude CLI 报错：" + (envelope.result || "未知")));
+          return;
+        }
+        if (!envelope.result) {
+          reject(new Error("Claude CLI 未返回内容"));
+          return;
+        }
+        resolve(envelope.result); // 可能带 ```json 围栏，交给 extractJson 处理
+      } catch {
+        reject(new Error("无法解析 claude 输出：" + stdout.slice(0, 300)));
+      }
+    });
+
+    child.stdin.write(Buffer.from(prompt, "utf-8"));
+    child.stdin.end();
+  });
+}
+
+async function callClaudeCli(opts) {
+  await acquireCliSlot();
+  try {
+    return await runClaudeCli(opts);
+  } finally {
+    releaseCliSlot();
+  }
+}
+
 async function handleLookup(body) {
   const { provider, apiKey, baseUrl, model, task, payload } = body;
   let prompt;
@@ -124,11 +274,22 @@ async function handleLookup(body) {
   else if (task === "ping") prompt = '请只输出一个 JSON：{"ok": true}';
   else throw new Error("未知任务类型：" + task);
 
-  const text =
-    provider === "openai"
-      ? await callOpenAICompat({ apiKey, baseUrl, model, prompt })
-      : await callAnthropic({ apiKey, model, prompt });
-  return extractJson(text);
+  const call = (p) => {
+    if (provider === "cli") return callClaudeCli({ model, prompt: p });
+    if (provider === "openai") return callOpenAICompat({ apiKey, baseUrl, model, prompt: p });
+    return callAnthropic({ apiKey, model, prompt: p });
+  };
+
+  try {
+    return extractJson(await call(prompt));
+  } catch (err) {
+    if (!err.badJson) throw err;
+    // 模型偶尔会输出不合法的 JSON（多半是字符串里的引号没转义），重试一次并强调格式
+    const retryPrompt = prompt +
+      "\n\n重要：上一次的输出不是合法 JSON。请重新输出，务必保证严格合法：" +
+      "字符串内部的双引号要用反斜杠转义，不要有多余的逗号，不要加代码块围栏，只输出 JSON 本身。";
+    return extractJson(await call(retryPrompt));
+  }
 }
 
 function friendlyError(err) {

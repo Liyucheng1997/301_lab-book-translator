@@ -13,8 +13,9 @@ npm start
 
 ## 首次使用
 
-1. 点右上角 **设置**，选择大模型服务商并填入 API Key：
-   - **Anthropic 官方**（Claude）：填 API Key 即可，模型默认 `claude-opus-5`（也可改为更便宜的 `claude-haiku-4-5`）。若本机已配置 `ANTHROPIC_API_KEY` 环境变量，Key 可留空。
+1. 点右上角 **设置**，选择大模型服务商：
+   - **本地 Claude Code（默认，推荐）**：走你已登录的 Claude Code **订阅额度**，不需要 API Key、不产生 API 费用。服务器在后台调用 `claude -p`，模型填别名即可：`haiku`（最快最省，推荐）/ `sonnet` / `opus`。前提是终端里能直接运行 `claude`。
+   - **Anthropic 官方 API**：按量计费。填 API Key，模型如 `claude-opus-5` 或更便宜的 `claude-haiku-4-5`。若本机已配置 `ANTHROPIC_API_KEY` 环境变量，Key 可留空。
    - **OpenAI 兼容接口**：适用于 DeepSeek、通义千问、Kimi、智谱等，需要填 Base URL（例如 `https://api.deepseek.com/v1`）、Key 和模型名。
 2. 点「测试连接」确认可用，保存。
 3. 回到 **书架**，把 `.txt` 或 `.epub` 文件拖进上传区（先选好书的语言）。
@@ -28,10 +29,16 @@ npm start
 | 功能 | 说明 |
 |------|------|
 | 书架 | 支持多本书，记住每本书的阅读进度（章节+位置） |
-| 查词缓存 | 查过的词存在本地，再点秒开、不重复扣费；卡片里可「重新查询」 |
+| 查词缓存 | 查过的词存在本地，再点秒开、不重复消耗额度；卡片里可「重新查询」 |
 | 生词本 | 搜索、发音、删除、**遮住释义自测**、导出 CSV（可导入 Anki/Excel） |
 | 朗读 | 使用浏览器内置 TTS，按书的语言自动选择发音 |
 | 多语言 | 英/日/法/德/西/意/韩/俄/葡（日语韩语等无空格语言也能自动分词） |
+
+## 关于速度
+
+本地 Claude Code 模式每次查词都要新起一个 `claude` 进程，单次约 **10-20 秒**（进程启动 + 模型生成）。这是走订阅额度的代价。想要更快就切到 Anthropic 官方 API 或 DeepSeek 等接口（1-3 秒）。查过的词有本地缓存，第二次点击是秒开的。
+
+服务器对本地 CLI 做了并发限制（同时最多 3 个进程），并且用 `--system-prompt` 替换了默认系统提示、禁用了工具与 MCP，尽量压缩每次调用的额度开销。
 
 ## 数据与隐私
 
@@ -41,7 +48,8 @@ npm start
 ## 技术结构
 
 ```
-server.js        本地服务器：静态托管 + /api/lookup 大模型代理（Anthropic SDK / OpenAI 兼容）
+server.js        本地服务器：静态托管 + /api/lookup 大模型代理
+                 三种后端：本地 claude -p（订阅额度）/ Anthropic SDK / OpenAI 兼容
 public/
   index.html     单页应用（书架/阅读/生词本/设置）
   app.js         阅读器、Intl.Segmenter 分词、查词卡片、生词本、IndexedDB

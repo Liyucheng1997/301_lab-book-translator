@@ -84,11 +84,12 @@
     <label class="field">
       <span>服务商</span>
       <select id="setProvider">
-        <option value="anthropic">Anthropic 官方（Claude）</option>
+        <option value="cli">本地 Claude Code（走订阅额度，无需 API Key）</option>
+        <option value="anthropic">Anthropic 官方 API（按量计费）</option>
         <option value="openai">OpenAI 兼容接口（DeepSeek / 通义 / Kimi / 智谱等）</option>
       </select>
     </label>
-    <label class="field">
+    <label class="field" id="fieldApiKey">
       <span>API Key</span>
       <input type="password" id="setApiKey" placeholder="sk-...（只保存在本机浏览器里）">
     </label>
@@ -100,6 +101,9 @@
       <span>模型</span>
       <input type="text" id="setModel" list="modelList" placeholder="claude-opus-5">
       <datalist id="modelList">
+        <option value="haiku"></option>
+        <option value="sonnet"></option>
+        <option value="opus"></option>
         <option value="claude-opus-5"></option>
         <option value="claude-sonnet-5"></option>
         <option value="claude-haiku-4-5"></option>
@@ -118,7 +122,8 @@
       <button class="btn" id="testSettings">测试连接</button>
       <span id="testResult"></span>
     </div>
-    <p class="hint">提示：Anthropic 官方若本机已配置 ANTHROPIC_API_KEY 环境变量或 <code>ant auth login</code>，API Key 可留空。所有设置只存在你自己的浏览器（localStorage），查词请求经本机服务器转发，不经过任何第三方。</p>
+    <p class="hint" id="providerHint"></p>
+    <p class="hint">所有设置只存在你自己的浏览器（localStorage），查词请求经本机服务器转发，不经过任何第三方。</p>
   </div>
 </main>
 

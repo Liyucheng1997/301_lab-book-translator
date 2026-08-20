@@ -42,7 +42,25 @@ const dbDel = (store, key) => idb(store, "readwrite", (s) => s.delete(key));
 
 // ==================== 设置 ====================
 const DEFAULT_SETTINGS = {
-  provider: "anthropic", apiKey: "", baseUrl: "", model: "claude-opus-5", nativeLang: "中文",
+  provider: "cli", apiKey: "", baseUrl: "", model: "haiku", nativeLang: "中文",
+};
+// 各服务商的默认模型与说明
+const PROVIDER_INFO = {
+  cli: {
+    model: "haiku",
+    hint: "用本机已登录的 Claude Code 跑查词，消耗的是你的订阅额度，不需要 API Key。模型填别名即可：haiku（最快最省，推荐）/ sonnet / opus。注意：每次查词要启动一个 claude 进程，约 4-8 秒。",
+    needsKey: false, needsBaseUrl: false,
+  },
+  anthropic: {
+    model: "claude-opus-5",
+    hint: "调用 Anthropic 官方 API，按量计费。若本机已配置 ANTHROPIC_API_KEY 环境变量，Key 可留空。查词量大建议用 claude-haiku-4-5。",
+    needsKey: true, needsBaseUrl: false,
+  },
+  openai: {
+    model: "deepseek-chat",
+    hint: "任何 OpenAI 兼容接口都可以，例如 DeepSeek（https://api.deepseek.com/v1）、通义、Kimi、智谱。需要填 Base URL、Key 和模型名。",
+    needsKey: true, needsBaseUrl: true,
+  },
 };
 function getSettings() {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem("settings") || "{}") }; }
@@ -363,6 +381,10 @@ function showLoading(body, msg) {
   const box = el("div", "loading");
   box.appendChild(el("div", "spinner"));
   box.appendChild(el("div", "", msg));
+  // 本地 CLI 每次要新起一个 claude 进程，先把等待时间说清楚
+  if (getSettings().provider === "cli") {
+    box.appendChild(el("div", "cache-tip", "本地 Claude Code 模式，通常需要 10-20 秒"));
+  }
   body.appendChild(box);
   return box;
 }
@@ -637,6 +659,13 @@ $("#exportVocab").addEventListener("click", async () => {
 });
 
 // ==================== 设置页 ====================
+function applyProviderUI(provider) {
+  const info = PROVIDER_INFO[provider] || PROVIDER_INFO.anthropic;
+  $("#fieldApiKey").style.display = info.needsKey ? "" : "none";
+  $("#fieldBaseUrl").style.display = info.needsBaseUrl ? "" : "none";
+  $("#providerHint").textContent = info.hint;
+  $("#setModel").placeholder = info.model;
+}
 function loadSettingsUI() {
   const s = getSettings();
   $("#setProvider").value = s.provider;
@@ -644,18 +673,20 @@ function loadSettingsUI() {
   $("#setBaseUrl").value = s.baseUrl;
   $("#setModel").value = s.model;
   $("#setNativeLang").value = s.nativeLang;
-  $("#fieldBaseUrl").style.display = s.provider === "openai" ? "" : "none";
+  applyProviderUI(s.provider);
 }
 $("#setProvider").addEventListener("change", () => {
-  $("#fieldBaseUrl").style.display = $("#setProvider").value === "openai" ? "" : "none";
-  $("#setModel").value = $("#setProvider").value === "openai" ? "deepseek-chat" : "claude-opus-5";
+  const provider = $("#setProvider").value;
+  applyProviderUI(provider);
+  $("#setModel").value = (PROVIDER_INFO[provider] || PROVIDER_INFO.anthropic).model;
 });
 $("#saveSettings").addEventListener("click", () => {
   saveSettingsToStorage({
     provider: $("#setProvider").value,
     apiKey: $("#setApiKey").value.trim(),
     baseUrl: $("#setBaseUrl").value.trim(),
-    model: $("#setModel").value.trim() || DEFAULT_SETTINGS.model,
+    model: $("#setModel").value.trim() ||
+      (PROVIDER_INFO[$("#setProvider").value] || PROVIDER_INFO.anthropic).model,
     nativeLang: $("#setNativeLang").value.trim() || "中文",
   });
   toast("设置已保存");
