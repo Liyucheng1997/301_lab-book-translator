@@ -48,14 +48,14 @@ const DEFAULT_SETTINGS = {
 const PROVIDER_INFO = {
   cli: {
     model: "haiku",
-    baseUrl: "http://127.0.0.1:8787",
+    baseUrl: "http://localhost:8787",
     apiKey: "unused",
-    hint: "调用本机的 Claude Code 反代，消耗你的订阅额度。默认地址为 http://127.0.0.1:8787，API Key 未启用鉴权时填 unused；模型可填 haiku / sonnet / opus。地址留空时会回退探测本机 localhost:3302。浏览器询问本地网络访问权限时请点允许。",
+    hint: "调用本机的 Claude Code 反代，消耗你的订阅额度。默认地址为 http://localhost:8787，API Key 未启用鉴权时填 unused；模型可填 haiku / sonnet / opus。部分浏览器扩展会拦截 127.0.0.1，因此请优先使用 localhost。浏览器询问本地网络访问权限时请点允许。",
     needsKey: true, needsBaseUrl: true,
   },
   anthropic: {
     model: "claude-opus-5",
-    hint: "调用 Anthropic 格式的 API，浏览器直连（Key 只存本机浏览器，不经过任何中间服务器）。API 地址默认官方 https://api.anthropic.com（按量计费）；也可填本机的 claude -p 反代（如 AI 额度 Monitor 的 http://127.0.0.1:8787，Key 任意填，走订阅额度）。Key 留空则由服务器用它自己的 ANTHROPIC_API_KEY 环境变量代查。",
+    hint: "调用 Anthropic 格式的 API，浏览器直连（Key 只存本机浏览器，不经过任何中间服务器）。API 地址默认官方 https://api.anthropic.com（按量计费）；也可填本机的 claude -p 反代（如 AI 额度 Monitor 的 http://localhost:8787，Key 任意填，走订阅额度）。Key 留空则由服务器用它自己的 ANTHROPIC_API_KEY 环境变量代查。",
     needsKey: true, needsBaseUrl: true,
   },
   openai: {
@@ -65,7 +65,14 @@ const PROVIDER_INFO = {
   },
 };
 function getSettings() {
-  try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem("settings") || "{}") }; }
+  try {
+    const settings = { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem("settings") || "{}") };
+    if (settings.provider === "cli" && settings.baseUrl === "http://127.0.0.1:8787") {
+      settings.baseUrl = "http://localhost:8787";
+      saveSettingsToStorage(settings);
+    }
+    return settings;
+  }
   catch { return { ...DEFAULT_SETTINGS }; }
 }
 function saveSettingsToStorage(s) { localStorage.setItem("settings", JSON.stringify(s)); }
@@ -819,7 +826,7 @@ function applyProviderUI(provider) {
   $("#setApiKeyLabel").textContent = provider === "cli" ? "反代 API Key（未启用鉴权可填 unused）" : "API Key";
   $("#setBaseUrlLabel").textContent = provider === "cli" ? "本机反代地址" : "Base URL";
   $("#setBaseUrl").placeholder = provider === "cli"
-    ? "http://127.0.0.1:8787"
+    ? "http://localhost:8787"
     : provider === "anthropic" ? "https://api.anthropic.com" : "例如 https://api.deepseek.com/v1";
   $("#providerHint").textContent = info.hint;
   $("#setModel").placeholder = info.model;
