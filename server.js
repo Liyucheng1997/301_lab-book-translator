@@ -338,7 +338,37 @@ function readBody(req) {
   });
 }
 
+// CORS:允许部署在 reader.liyucheng.me 的页面调用访问者本机的这个服务(优先走本地 claude 订阅额度)
+const ALLOWED_ORIGINS = /^https:\/\/reader\.liyucheng\.me$|^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+function applyCors(req, res) {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.test(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  }
+}
+
+// claude CLI 是否可用(缓存);部署在服务器上时通常没有 CLI
+let cliOk = null;
+function hasCli() {
+  if (cliOk !== null) return cliOk;
+  try { resolveClaudeBinary(); cliOk = true; } catch { cliOk = false; }
+  return cliOk;
+}
+
 const server = http.createServer(async (req, res) => {
+  applyCors(req, res);
+  if (req.method === "OPTIONS") {
+    res.writeHead(204).end();
+    return;
+  }
+  if (req.method === "GET" && req.url === "/api/health") {
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true, service: "reader", llm: hasCli() ? "cli" : "none" }));
+    return;
+  }
   if (req.method === "POST" && req.url === "/api/lookup") {
     try {
       const body = await readBody(req);

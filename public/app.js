@@ -48,12 +48,12 @@ const DEFAULT_SETTINGS = {
 const PROVIDER_INFO = {
   cli: {
     model: "haiku",
-    hint: "用本机已登录的 Claude Code 跑查词，消耗的是你的订阅额度，不需要 API Key。模型填别名即可：haiku（最快最省，推荐）/ sonnet / opus。注意：每次查词要启动一个 claude 进程，约 4-8 秒。",
+    hint: "用本机已登录的 Claude Code 跑查词，消耗的是你的订阅额度，不需要 API Key。模型填别名即可：haiku（最快最省，推荐）/ sonnet / opus。在线版会自动探测你本机 localhost:3302 是否运行着本项目，运行着就走它。注意：每次查词要启动一个 claude 进程，约 4-8 秒。",
     needsKey: false, needsBaseUrl: false,
   },
   anthropic: {
     model: "claude-opus-5",
-    hint: "调用 Anthropic 官方 API，按量计费。若本机已配置 ANTHROPIC_API_KEY 环境变量，Key 可留空。查词量大建议用 claude-haiku-4-5。",
+    hint: "调用 Anthropic 官方 API，按量计费。填了 Key 后查词由浏览器直连 Anthropic（Key 只存本机浏览器，不经过任何中间服务器）；Key 留空则由服务器用它自己的 ANTHROPIC_API_KEY 环境变量代查。查词量大建议用 claude-haiku-4-5。",
     needsKey: true, needsBaseUrl: false,
   },
   openai: {
@@ -115,9 +115,42 @@ function speak(text, lang) {
 if ("speechSynthesis" in window) speechSynthesis.getVoices(); // 触发声音列表加载
 
 // ==================== API ====================
+// 后端探测:① 同源服务器带 claude CLI(本地 npm start) ② 访问者本机 localhost:3302 ③ 浏览器直连/服务器代理
+const LOCAL_ORIGIN = "http://localhost:3302";
+let backendInfo = null;
+async function probeBackends() {
+  if (backendInfo) return backendInfo;
+  const probe = async (base) => {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 2500);
+      const r = await fetch(base + "/api/health", { signal: ctrl.signal });
+      clearTimeout(t);
+      const h = await r.json();
+      return !!(h && h.ok && h.llm === "cli");
+    } catch { return false; }
+  };
+  const serverCli = await probe("");
+  const localCli = !serverCli && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+    ? await probe(LOCAL_ORIGIN) : false;
+  backendInfo = { serverCli, localCli };
+  return backendInfo;
+}
+probeBackends();
+
 async function apiLookup(task, payload) {
   const s = getSettings();
-  const res = await fetch("/api/lookup", {
+  // Anthropic + 已填 Key:浏览器直连,Key 不离开本机
+  if (s.provider === "anthropic" && s.apiKey) return anthropicDirect(task, payload, s);
+
+  let base = "";
+  if (s.provider === "cli") {
+    const b = await probeBackends();
+    if (b.serverCli) base = "";
+    else if (b.localCli) base = LOCAL_ORIGIN;
+    else throw new Error("本地 Claude CLI 不可用：请在本机运行本项目（npm start）后刷新，或在「设置」中改用 Anthropic / OpenAI 兼容接口");
+  }
+  const res = await fetch(base + "/api/lookup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -128,6 +161,116 @@ async function apiLookup(task, payload) {
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || "未知错误");
   return data.data;
+}
+
+// ---------- 浏览器直连 Anthropic(与 server.js 的提示词保持一致) ----------
+function wordPromptClient({ word, sentence, bookLang, nativeLang }) {
+  return `你是一位精通${bookLang}的外语老师，学生的母语是${nativeLang}。请分析下面这个词在句子中的用法。
+
+单词：${word}
+所在句子：${sentence || "（无上下文）"}
+
+严格只输出一个 JSON 对象（不要 markdown 代码块，不要任何其他文字），字段如下：
+{
+  "word": "原词",
+  "lemma": "词典原形（如动词不定式、名词单数；与原词相同则重复）",
+  "phonetic": "国际音标，如 /ˈwɜːrd/（若该语言不常用 IPA 则给注音/罗马音）",
+  "pos": "词性（用${nativeLang}）",
+  "translation": "结合上面句子语境的${nativeLang}释义（最贴切的一个意思，简洁）",
+  "otherMeanings": "该词的其他常见意思，用${nativeLang}简要列出",
+  "sentenceGloss": "所在句子中这个词组/搭配的整体理解（一句话）",
+  "examples": [
+    { "text": "例句1（${bookLang}，日常实用）", "translation": "例句1的${nativeLang}翻译" },
+    { "text": "例句2（${bookLang}，不同用法）", "translation": "例句2的${nativeLang}翻译" }
+  ],
+  "mnemonic": "记忆方法：词根词缀拆解、联想、谐音等，用${nativeLang}讲，2-3句话，实用有趣",
+  "emoji": "1-3个最能代表这个词含义的 emoji",
+  "imageQuery": "适合搜索该词形象图片的简短英文查询词"
+}`;
+}
+
+function sentencePromptClient({ sentence, context, bookLang, nativeLang }) {
+  return `你是一位精通${bookLang}的外语老师，学生的母语是${nativeLang}。请翻译并讲解下面这个句子（来自一本书，注意结合上下文语境）。
+
+${context ? `上下文：${context}\n` : ""}要讲解的句子：${sentence}
+
+严格只输出一个 JSON 对象（不要 markdown 代码块，不要任何其他文字），字段如下：
+{
+  "translation": "结合语境的地道${nativeLang}翻译",
+  "literal": "直译（帮助理解结构；若与意译几乎相同可写\\"同上\\"）",
+  "explanation": "讲解：句子结构/语法点/时态/从句等，用${nativeLang}，3-5句话，条理清晰",
+  "keyPhrases": [
+    { "phrase": "句中的重点词组或搭配", "meaning": "${nativeLang}意思" }
+  ],
+  "culture": "文化背景或习惯用法说明（没有则写空字符串）"
+}`;
+}
+
+function extractJsonClient(text) {
+  let str = String(text || "").trim();
+  const fence = str.indexOf("```");
+  if (fence !== -1) {
+    const rest = str.slice(fence + 3);
+    const nl = rest.indexOf("\n");
+    const close = rest.lastIndexOf("```");
+    if (nl !== -1 && close > nl) str = rest.slice(nl + 1, close).trim();
+  }
+  const start = str.indexOf("{");
+  const end = str.lastIndexOf("}");
+  if (start === -1 || end === -1) throw new Error("模型没有返回 JSON：" + str.slice(0, 200));
+  const bodyStr = str.slice(start, end + 1);
+  try {
+    return JSON.parse(bodyStr);
+  } catch (e) {
+    try { return JSON.parse(bodyStr.replace(/,(\s*[}\]])/g, "$1")); } catch {}
+    const err = new Error("模型返回的 JSON 不合法：" + e.message);
+    err.badJson = true;
+    throw err;
+  }
+}
+
+async function anthropicDirect(task, payload, s) {
+  let prompt;
+  if (task === "word") prompt = wordPromptClient(payload);
+  else if (task === "sentence") prompt = sentencePromptClient(payload);
+  else if (task === "ping") prompt = '请只输出一个 JSON：{"ok": true}';
+  else throw new Error("未知任务类型：" + task);
+
+  const call = async (p) => {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": s.apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model: s.model || "claude-opus-5",
+        max_tokens: 4000,
+        output_config: { effort: "low" },
+        messages: [{ role: "user", content: p }],
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      if (res.status === 401) throw new Error("API Key 无效，请到「设置」检查");
+      if (res.status === 429) throw new Error("请求太频繁，稍后再试（触发限流）");
+      throw new Error(`Anthropic API 返回 ${res.status}：${body.slice(0, 200)}`);
+    }
+    const data = await res.json();
+    return (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  };
+
+  try {
+    return extractJsonClient(await call(prompt));
+  } catch (err) {
+    if (!err.badJson) throw err;
+    const retryPrompt = prompt +
+      "\n\n重要：上一次的输出不是合法 JSON。请重新输出，务必保证严格合法：" +
+      "字符串内部的双引号要用反斜杠转义，不要有多余的逗号，不要加代码块围栏，只输出 JSON 本身。";
+    return extractJsonClient(await call(retryPrompt));
+  }
 }
 
 // ==================== 书架 ====================
