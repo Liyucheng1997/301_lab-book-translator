@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>外语阅读 · 点词即查</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand" data-nav="library">📖 外语阅读</div>
+  <nav>
+    <button class="nav-btn active" data-nav="library">书架</button>
+    <button class="nav-btn" data-nav="reader" id="navReader" disabled>阅读</button>
+    <button class="nav-btn" data-nav="vocab">生词本 <span id="vocabCount" class="badge">0</span></button>
+    <button class="nav-btn" data-nav="settings">设置</button>
+  </nav>
+</header>
+
+<!-- ========== 书架 ========== -->
+<main id="view-library" class="view">
+  <section class="upload-zone" id="uploadZone">
+    <div class="upload-inner">
+      <div class="upload-icon">📚</div>
+      <p><b>把 .txt 或 .epub 文件拖到这里</b>，或者</p>
+      <label class="btn primary">
+        选择文件
+        <input type="file" id="fileInput" accept=".txt,.epub" multiple hidden>
+      </label>
+      <p class="hint">书的语言：
+        <select id="uploadLang">
+          <option value="en">英语 English</option>
+          <option value="ja">日语 日本語</option>
+          <option value="fr">法语 Français</option>
+          <option value="de">德语 Deutsch</option>
+          <option value="es">西班牙语 Español</option>
+          <option value="it">意大利语 Italiano</option>
+          <option value="ko">韩语 한국어</option>
+          <option value="ru">俄语 Русский</option>
+          <option value="pt">葡萄牙语 Português</option>
+        </select>
+      </p>
+    </div>
+  </section>
+  <section id="bookList" class="book-list"></section>
+</main>
+
+<!-- ========== 阅读器 ========== -->
+<main id="view-reader" class="view hidden">
+  <div class="reader-toolbar">
+    <select id="chapterSelect" title="章节"></select>
+    <div class="reader-tools">
+      <button class="btn small" id="prevChapter">‹ 上一章</button>
+      <button class="btn small" id="nextChapter">下一章 ›</button>
+      <button class="btn small" id="fontSmaller">A-</button>
+      <button class="btn small" id="fontBigger">A+</button>
+    </div>
+  </div>
+  <div class="reader-wrap">
+    <article id="readerContent" class="reader-content"></article>
+  </div>
+  <div id="selectionBar" class="selection-bar hidden">
+    <button id="selTranslate">🌐 翻译 / 解释</button>
+    <button id="selSpeak">🔊 朗读</button>
+  </div>
+</main>
+
+<!-- ========== 生词本 ========== -->
+<main id="view-vocab" class="view hidden">
+  <div class="vocab-toolbar">
+    <input type="search" id="vocabSearch" placeholder="搜索生词…">
+    <label class="check"><input type="checkbox" id="hideMeaning"> 遮住释义（自测）</label>
+    <button class="btn small" id="exportVocab">导出 CSV</button>
+  </div>
+  <section id="vocabList" class="vocab-list"></section>
+</main>
+
+<!-- ========== 设置 ========== -->
+<main id="view-settings" class="view hidden">
+  <div class="settings-card">
+    <h2>大模型设置</h2>
+    <label class="field">
+      <span>服务商</span>
+      <select id="setProvider">
+        <option value="anthropic">Anthropic 官方（Claude）</option>
+        <option value="openai">OpenAI 兼容接口（DeepSeek / 通义 / Kimi / 智谱等）</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>API Key</span>
+      <input type="password" id="setApiKey" placeholder="sk-...（只保存在本机浏览器里）">
+    </label>
+    <label class="field" id="fieldBaseUrl">
+      <span>Base URL（仅 OpenAI 兼容需要）</span>
+      <input type="text" id="setBaseUrl" placeholder="例如 https://api.deepseek.com/v1">
+    </label>
+    <label class="field">
+      <span>模型</span>
+      <input type="text" id="setModel" list="modelList" placeholder="claude-opus-5">
+      <datalist id="modelList">
+        <option value="claude-opus-5"></option>
+        <option value="claude-sonnet-5"></option>
+        <option value="claude-haiku-4-5"></option>
+        <option value="deepseek-chat"></option>
+        <option value="qwen-plus"></option>
+        <option value="kimi-k2-0905-preview"></option>
+        <option value="glm-4.7"></option>
+      </datalist>
+    </label>
+    <label class="field">
+      <span>你的母语（释义语言）</span>
+      <input type="text" id="setNativeLang" value="中文">
+    </label>
+    <div class="settings-actions">
+      <button class="btn primary" id="saveSettings">保存设置</button>
+      <button class="btn" id="testSettings">测试连接</button>
+      <span id="testResult"></span>
+    </div>
+    <p class="hint">提示：Anthropic 官方若本机已配置 ANTHROPIC_API_KEY 环境变量或 <code>ant auth login</code>，API Key 可留空。所有设置只存在你自己的浏览器（localStorage），查词请求经本机服务器转发，不经过任何第三方。</p>
+  </div>
+</main>
+
+<!-- ========== 查词/翻译 侧边卡片 ========== -->
+<aside id="panel" class="panel hidden">
+  <div class="panel-head">
+    <span id="panelTitle">查词</span>
+    <button id="panelClose" class="icon-btn">✕</button>
+  </div>
+  <div id="panelBody" class="panel-body"></div>
+</aside>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="epub.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

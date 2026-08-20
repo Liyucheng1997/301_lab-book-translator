@@ -1,0 +1,13 @@
+{
+  "name": "foreign-book-reader",
+  "version": "1.0.0",
+  "description": "外语书籍阅读网站：点词查词、划句翻译、生词本，由大模型驱动",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.70.0"
+  }
+}
