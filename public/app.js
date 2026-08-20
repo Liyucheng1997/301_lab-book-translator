@@ -48,7 +48,7 @@ const DEFAULT_SETTINGS = {
 const PROVIDER_INFO = {
   cli: {
     model: "haiku",
-    hint: "用本机已登录的 Claude Code 跑查词，消耗的是你的订阅额度，不需要 API Key。模型填别名即可：haiku（最快最省，推荐）/ sonnet / opus。在线版会自动探测你本机 localhost:3302 是否运行着本项目，运行着就走它。注意：每次查词要启动一个 claude 进程，约 4-8 秒。",
+    hint: "用本机已登录的 Claude Code 跑查词，消耗的是你的订阅额度，不需要 API Key。模型填别名即可：haiku（最快最省，推荐）/ sonnet / opus。在线版会探测你本机 localhost:3302 是否运行着本项目（浏览器可能询问本地网络访问权限，请点允许）。注意：每次查词要启动一个 claude 进程，约 4-8 秒。",
     needsKey: false, needsBaseUrl: false,
   },
   anthropic: {
@@ -115,28 +115,30 @@ function speak(text, lang) {
 if ("speechSynthesis" in window) speechSynthesis.getVoices(); // 触发声音列表加载
 
 // ==================== API ====================
-// 后端探测:① 同源服务器带 claude CLI(本地 npm start) ② 访问者本机 localhost:3302 ③ 浏览器直连/服务器代理
+// 后端探测:① 同源服务器带 claude CLI(本地 npm start) ② 访问者本机 localhost:3302(仅当选了 cli 服务商时
+// 才探测——Chrome 会为"公网页面访问本机"弹权限询问,选 cli 即视为同意) ③ 浏览器直连/服务器代理
 const LOCAL_ORIGIN = "http://localhost:3302";
 let backendInfo = null;
 async function probeBackends() {
   if (backendInfo) return backendInfo;
-  const probe = async (base) => {
+  const probe = async (base, ms) => {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 2500);
+      const t = setTimeout(() => ctrl.abort(), ms);
       const r = await fetch(base + "/api/health", { signal: ctrl.signal });
       clearTimeout(t);
       const h = await r.json();
       return !!(h && h.ok && h.llm === "cli");
     } catch { return false; }
   };
-  const serverCli = await probe("");
-  const localCli = !serverCli && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)
-    ? await probe(LOCAL_ORIGIN) : false;
+  const serverCli = await probe("", 2500);
+  // 12 秒超时:第一次访问需要用户在浏览器的本地网络权限询问上点"允许"
+  const localCli = !serverCli && getSettings().provider === "cli" &&
+    !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+    ? await probe(LOCAL_ORIGIN, 12000) : false;
   backendInfo = { serverCli, localCli };
   return backendInfo;
 }
-probeBackends();
 
 async function apiLookup(task, payload) {
   const s = getSettings();
@@ -832,6 +834,7 @@ $("#saveSettings").addEventListener("click", () => {
       (PROVIDER_INFO[$("#setProvider").value] || PROVIDER_INFO.anthropic).model,
     nativeLang: $("#setNativeLang").value.trim() || "中文",
   });
+  backendInfo = null; // 服务商可能变了,下次查词重新探测后端
   toast("设置已保存");
 });
 $("#testSettings").addEventListener("click", async () => {

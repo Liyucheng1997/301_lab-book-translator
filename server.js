@@ -347,6 +347,8 @@ function applyCors(req, res) {
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    // Chrome PNA:允许公网页面访问本机私有网络服务
+    res.setHeader("Access-Control-Allow-Private-Network", "true");
   }
 }
 
