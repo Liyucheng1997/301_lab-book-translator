@@ -53,8 +53,8 @@ const PROVIDER_INFO = {
   },
   anthropic: {
     model: "claude-opus-5",
-    hint: "调用 Anthropic 官方 API，按量计费。填了 Key 后查词由浏览器直连 Anthropic（Key 只存本机浏览器，不经过任何中间服务器）；Key 留空则由服务器用它自己的 ANTHROPIC_API_KEY 环境变量代查。查词量大建议用 claude-haiku-4-5。",
-    needsKey: true, needsBaseUrl: false,
+    hint: "调用 Anthropic 格式的 API，浏览器直连（Key 只存本机浏览器，不经过任何中间服务器）。API 地址默认官方 https://api.anthropic.com（按量计费）；也可填本机的 claude -p 反代（如 AI 额度 Monitor 的 http://127.0.0.1:8787，Key 任意填，走订阅额度）。Key 留空则由服务器用它自己的 ANTHROPIC_API_KEY 环境变量代查。",
+    needsKey: true, needsBaseUrl: true,
   },
   openai: {
     model: "deepseek-chat",
@@ -238,8 +238,9 @@ async function anthropicDirect(task, payload, s) {
   else if (task === "ping") prompt = '请只输出一个 JSON：{"ok": true}';
   else throw new Error("未知任务类型：" + task);
 
+  const base = (s.baseUrl || "https://api.anthropic.com").replace(/\/+$/, "");
   const call = async (p) => {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
+    const res = await fetch(base + "/v1/messages", {
       method: "POST",
       headers: {
         "content-type": "application/json",

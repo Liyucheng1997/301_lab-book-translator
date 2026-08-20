@@ -98,9 +98,12 @@ function extractJson(text) {
   }
 }
 
-async function callAnthropic({ apiKey, model, prompt }) {
-  // 不填 key 时走环境变量 ANTHROPIC_API_KEY / ant 登录凭据
-  const client = apiKey ? new Anthropic({ apiKey }) : new Anthropic();
+async function callAnthropic({ apiKey, baseUrl, model, prompt }) {
+  // 不填 key 时走环境变量 ANTHROPIC_API_KEY / ant 登录凭据;baseUrl 可指向 Anthropic 兼容反代
+  const opts = {};
+  if (apiKey) opts.apiKey = apiKey;
+  if (baseUrl) opts.baseURL = baseUrl.replace(/\/+$/, "");
+  const client = new Anthropic(opts);
   const response = await client.messages.create({
     model: model || "claude-opus-5",
     max_tokens: 4000,
@@ -277,7 +280,7 @@ async function handleLookup(body) {
   const call = (p) => {
     if (provider === "cli") return callClaudeCli({ model, prompt: p });
     if (provider === "openai") return callOpenAICompat({ apiKey, baseUrl, model, prompt: p });
-    return callAnthropic({ apiKey, model, prompt: p });
+    return callAnthropic({ apiKey, baseUrl, model, prompt: p });
   };
 
   try {
